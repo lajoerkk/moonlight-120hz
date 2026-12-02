@@ -1,3 +1,4 @@
+// Modified for the unofficial Moonlight 120Hz fork, December 2026.
 //  MainFrameViewController.m
 //  Moonlight
 //
@@ -16,6 +17,7 @@
 #import "UIComputerView.h"
 #import "UIAppView.h"
 #import "DataManager.h"
+#import <objc/message.h>
 #import "TemporarySettings.h"
 #import "WakeOnLanManager.h"
 #import "AppListResponse.h"
@@ -36,6 +38,36 @@
 #import <VideoToolbox/VideoToolbox.h>
 
 #include <Limelight.h>
+
+#if TARGET_OS_TV
+static BOOL mlV03Has120HzMode(NSInteger width, NSInteger height) {
+    if (!((width == 1920 && height == 1080) ||
+          (width == 2560 && height == 1440))) {
+        return NO;
+    }
+    @try {
+        Class cls = NSClassFromString(@"CADisplay");
+        SEL sel = NSSelectorFromString(@"displays");
+        if (!cls || ![cls respondsToSelector:sel]) return NO;
+        NSArray *displays = ((id (*)(id, SEL))objc_msgSend)(cls, sel);
+        for (NSObject *display in displays) {
+            if (![[display valueForKey:@"name"] isEqualToString:@"TVOut"] ||
+                ![display respondsToSelector:NSSelectorFromString(@"setCurrentMode:")]) continue;
+            for (NSObject *mode in [display valueForKey:@"availableModes"]) {
+                NSInteger w = [[mode valueForKey:@"width"] integerValue];
+                NSInteger h = [[mode valueForKey:@"height"] integerValue];
+                double hz = [[mode valueForKey:@"refreshRate"] doubleValue];
+                NSString *hdr = [[mode valueForKey:@"hdrMode"] description];
+                if (w == width && h == height && hz > 119.9 && hz < 120.1 &&
+                    [hdr isEqualToString:@"SDR"]) return YES;
+            }
+        }
+    } @catch (NSException *exception) {
+        NSLog(@"120Hz capability probe failed: %@", exception.reason);
+    }
+    return NO;
+}
+#endif
 
 @implementation MainFrameViewController {
     NSOperationQueue* _opQueue;
@@ -615,7 +647,17 @@ static NSMutableSet* hostList;
     _streamConfig.frameRate = [streamSettings.framerate intValue];
     if (@available(iOS 10.3, *)) {
         // Don't stream more FPS than the display can show
-        if (_streamConfig.frameRate > [UIScreen mainScreen].maximumFramesPerSecond) {
+        #if TARGET_OS_TV
+        BOOL mlAllow120Hz =
+            _streamConfig.frameRate == 120 &&
+            mlV03Has120HzMode([streamSettings.width intValue],
+                              [streamSettings.height intValue]);
+#else
+        BOOL mlAllow120Hz = NO;
+#endif
+
+        if (!mlAllow120Hz &&
+            _streamConfig.frameRate > [UIScreen mainScreen].maximumFramesPerSecond) {
             _streamConfig.frameRate = (int)[UIScreen mainScreen].maximumFramesPerSecond;
             Log(LOG_W, @"Clamping FPS to maximum refresh rate: %d", _streamConfig.frameRate);
         }

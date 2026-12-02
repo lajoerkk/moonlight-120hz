@@ -1,3 +1,4 @@
+// Modified for the unofficial Moonlight 120Hz fork, December 2026.
 //
 //  StreamFrameViewController.m
 //  Moonlight
@@ -12,6 +13,8 @@
 #import "StreamManager.h"
 #import "ControllerSupport.h"
 #import "DataManager.h"
+#import <objc/message.h>
+#import <math.h>
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -32,6 +35,18 @@
 
 @implementation StreamFrameViewController {
     ControllerSupport *_controllerSupport;
+
+#if TARGET_OS_TV
+    NSObject *_mlTVDisplay;
+    NSObject *_mlOriginalMode;
+    __weak AVSampleBufferDisplayLayer *_mlV03MetricsLayer;
+    BOOL _mlV03MetricsPending;
+    CFTimeInterval _mlV03MetricsTime;
+    NSInteger _mlV03TotalFrames;
+    NSInteger _mlV03DroppedFrames;
+    NSString *_mlV03PresentationText;
+    BOOL _mlV03ExitRequested;
+#endif
     StreamManager *_streamMan;
     TemporarySettings *_settings;
     NSTimer *_inactivityTimer;
@@ -52,6 +67,188 @@
     UIScreenEdgePanGestureRecognizer *_exitSwipeRecognizer;
 #endif
 }
+
+
+#if TARGET_OS_TV
+
+- (BOOL)mlWants120Hz {
+    return self.streamConfig.frameRate == 120 &&
+           ((self.streamConfig.width == 2560 && self.streamConfig.height == 1440) ||
+            (self.streamConfig.width == 1920 && self.streamConfig.height == 1080));
+}
+
+- (id)mlRead:(NSObject *)object key:(NSString *)key {
+    if (![object respondsToSelector:NSSelectorFromString(key)]) {
+        return nil;
+    }
+    return [object valueForKey:key];
+}
+
+- (void)mlApply120HzHDR:(BOOL)hdrEnabled {
+    if (![self mlWants120Hz] || _mlV03ExitRequested) {
+        return;
+    }
+
+    NSString *targetHDR = hdrEnabled ? @"HDR10" : @"SDR";
+
+    Class cls = NSClassFromString(@"CADisplay");
+    SEL sel = NSSelectorFromString(@"displays");
+
+    if (!cls || ![cls respondsToSelector:sel]) {
+        NSLog(@"120Hz: CADisplay unavailable");
+        return;
+    }
+
+    NSArray *displays =
+        ((id (*)(id, SEL))objc_msgSend)(cls, sel);
+
+    for (NSObject *display in displays) {
+        NSString *name = [self mlRead:display key:@"name"];
+
+        if (![name isEqualToString:@"TVOut"]) {
+            continue;
+        }
+
+        if (![display respondsToSelector:
+              NSSelectorFromString(@"setCurrentMode:")]) {
+            return;
+        }
+
+        NSArray *modes =
+            [self mlRead:display key:@"availableModes"];
+
+        NSObject *original =
+            [self mlRead:display key:@"currentMode"];
+
+        if (!original) {
+            return;
+        }
+
+        for (NSObject *mode in modes) {
+            NSInteger width =
+                [[self mlRead:mode key:@"width"] integerValue];
+
+            NSInteger height =
+                [[self mlRead:mode key:@"height"] integerValue];
+
+            double hz =
+                [[self mlRead:mode key:@"refreshRate"] doubleValue];
+
+            NSString *hdr =
+                [[self mlRead:mode key:@"hdrMode"] description];
+
+            if (width == self.streamConfig.width &&
+                height == self.streamConfig.height &&
+                fabs(hz - 120.0) < 0.1 &&
+                [hdr isEqualToString:targetHDR]) {
+
+                if (_mlOriginalMode == nil) {
+                    _mlTVDisplay = display;
+                    _mlOriginalMode = original;
+                }
+
+                NSInteger currentWidth =
+                    [[self mlRead:original key:@"width"] integerValue];
+
+                NSInteger currentHeight =
+                    [[self mlRead:original key:@"height"] integerValue];
+
+                double currentHz =
+                    [[self mlRead:original key:@"refreshRate"] doubleValue];
+
+                NSString *currentHDR =
+                    [[self mlRead:original key:@"hdrMode"] description];
+
+                if (currentWidth == self.streamConfig.width &&
+                    currentHeight == self.streamConfig.height &&
+                    fabs(currentHz - 120.0) < 0.1 &&
+                    [currentHDR isEqualToString:targetHDR]) {
+                    return;
+                }
+
+                [display setValue:mode forKey:@"currentMode"];
+
+                NSLog(@"120Hz: Requested %ldx%ld %.2f Hz %@", (long)width, (long)height, hz, targetHDR);
+                return;
+            }
+        }
+    }
+
+    NSLog(@"120Hz: Compatible %@ HDMI mode not found", targetHDR);
+}
+
+- (void)mlEnable120Hz {
+    if (_mlOriginalMode == nil) {
+        [self mlApply120HzHDR:NO];
+    }
+}
+
+- (void)mlV03SceneBackground:(NSNotification *)notification {
+    if (@available(tvOS 13.0, *)) {
+        UIWindowScene *scene = self.viewIfLoaded.window.windowScene;
+        if (scene != nil && notification.object != scene) return;
+        if ([self mlWants120Hz]) {
+            [self mlRestoreDisplayMode];
+
+            if (!_mlV03ExitRequested &&
+                self.parentViewController != nil) {
+                [self returnToMainFrame];
+            } else {
+                _mlV03ExitRequested = YES;
+            }
+        }
+    }
+}
+
+- (void)mlRestoreDisplayMode {
+    if (!_mlTVDisplay || !_mlOriginalMode) return;
+
+    @try {
+        [_mlTVDisplay setValue:_mlOriginalMode
+                        forKey:@"currentMode"];
+
+        NSObject *current =
+            [self mlRead:_mlTVDisplay key:@"currentMode"];
+
+        NSNumber *w = [self mlRead:current key:@"width"];
+        NSNumber *h = [self mlRead:current key:@"height"];
+        NSNumber *hz = [self mlRead:current key:@"refreshRate"];
+
+        NSNumber *originalHz =
+            [self mlRead:_mlOriginalMode key:@"refreshRate"];
+
+        NSString *hdr =
+            [[self mlRead:current key:@"hdrMode"] description];
+
+        NSString *originalHDR =
+            [[self mlRead:_mlOriginalMode key:@"hdrMode"] description];
+
+        NSLog(@"120Hz: Restoration readback %@x%@ @ %@ Hz | %@",
+              w, h, hz, hdr);
+
+        BOOL restored =
+            current != nil &&
+            hz != nil &&
+            originalHz != nil &&
+            [w isEqual:[self mlRead:_mlOriginalMode key:@"width"]] &&
+            [h isEqual:[self mlRead:_mlOriginalMode key:@"height"]] &&
+            fabs(hz.doubleValue - originalHz.doubleValue) < 0.1 &&
+            [hdr isEqualToString:originalHDR];
+
+        if (restored) {
+            NSLog(@"120Hz: Original display mode verified");
+            _mlOriginalMode = nil;
+            _mlTVDisplay = nil;
+        } else {
+            NSLog(@"120Hz: Restoration not yet verified");
+        }
+    }
+    @catch (NSException *exception) {
+        NSLog(@"120Hz: Restoration failed: %@", exception.reason);
+    }
+}
+
+#endif
 
 - (void)viewDidAppear:(BOOL)animated
 {
@@ -84,6 +281,15 @@
     [UIApplication sharedApplication].idleTimerDisabled = YES;
     
     _settings = [[[DataManager alloc] init] getSettings];
+
+#if TARGET_OS_TV
+    [self mlEnable120Hz];
+    if (@available(tvOS 13.0, *)) {
+        [[NSNotificationCenter defaultCenter] addObserver:self
+            selector:@selector(mlV03SceneBackground:)
+            name:UISceneDidEnterBackgroundNotification object:nil];
+    }
+#endif
     
     _stageLabel = [[UILabel alloc] init];
     [_stageLabel setUserInteractionEnabled:NO];
@@ -218,6 +424,10 @@
 - (void)willMoveToParentViewController:(UIViewController *)parent {
     // Only cleanup when we're being destroyed
     if (parent == nil) {
+#if TARGET_OS_TV
+        if ([self mlWants120Hz]) _mlV03ExitRequested = YES;
+        [self mlRestoreDisplayMode];
+#endif
         [_controllerSupport cleanup];
         [UIApplication sharedApplication].idleTimerDisabled = NO;
         [_streamMan stopStream];
@@ -253,11 +463,171 @@
 }
 #endif
 
+
+#if TARGET_OS_TV
+
+
+- (NSString *)mlThermalDiagnostic {
+    switch ([NSProcessInfo processInfo].thermalState) {
+        case NSProcessInfoThermalStateNominal:
+            return @"Thermal: Nominal";
+        case NSProcessInfoThermalStateFair:
+            return @"Thermal: Fair";
+        case NSProcessInfoThermalStateSerious:
+            return @"Thermal: SERIOUS";
+        case NSProcessInfoThermalStateCritical:
+            return @"Thermal: CRITICAL";
+        default:
+            return @"Thermal: Unknown";
+    }
+}
+
+- (NSString *)mlV03PresentationDiagnostic {
+    if (@available(tvOS 17.4, *)) {
+        AVSampleBufferDisplayLayer *layer = nil;
+        for (CALayer *candidate in _streamView.layer.sublayers) {
+            if ([candidate isKindOfClass:[AVSampleBufferDisplayLayer class]]) {
+                layer = (AVSampleBufferDisplayLayer *)candidate;
+                break;
+            }
+        }
+        if (!layer) return @"Presented (est.): waiting for video layer";
+        if (_mlV03MetricsLayer != layer) {
+            _mlV03MetricsLayer = layer;
+            _mlV03MetricsPending = NO;
+            _mlV03MetricsTime = 0;
+            _mlV03PresentationText = nil;
+        }
+        if (!_mlV03MetricsPending) {
+            _mlV03MetricsPending = YES;
+            __weak typeof(self) weakSelf = self;
+            [layer.sampleBufferRenderer loadVideoPerformanceMetricsWithCompletionHandler:
+                ^(AVVideoPerformanceMetrics *metrics) {
+                CFTimeInterval now = CACurrentMediaTime();
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) owner = weakSelf;
+                    if (!owner || owner->_mlV03MetricsLayer != layer) return;
+                    owner->_mlV03MetricsPending = NO;
+                    if (!metrics || metrics.totalNumberOfFrames <= 0) {
+                        owner->_mlV03PresentationText = @"Presented (est.): metrics unavailable";
+                        owner->_mlV03MetricsTime = 0;
+                        return;
+                    }
+                    NSInteger total = metrics.totalNumberOfFrames;
+                    NSInteger dropped = metrics.numberOfDroppedFrames;
+                    double elapsed = now - owner->_mlV03MetricsTime;
+                    if (owner->_mlV03MetricsTime > 0 && elapsed > 0 &&
+                        total >= owner->_mlV03TotalFrames && dropped >= owner->_mlV03DroppedFrames) {
+                        NSInteger newTotal = total - owner->_mlV03TotalFrames;
+                        NSInteger newDrops = dropped - owner->_mlV03DroppedFrames;
+                        double fps = (double)MAX(0, newTotal - newDrops) / elapsed;
+                        owner->_mlV03PresentationText = [NSString stringWithFormat:
+                            @"Presented (est.): %.1f FPS | Local drops: %ld (interval)",
+                            fps, (long)newDrops];
+                    } else {
+                        owner->_mlV03PresentationText = @"Presented (est.): sampling...";
+                    }
+                    owner->_mlV03TotalFrames = total;
+                    owner->_mlV03DroppedFrames = dropped;
+                    owner->_mlV03MetricsTime = now;
+                });
+            }];
+        }
+        return _mlV03PresentationText ?: @"Presented (est.): sampling...";
+    }
+    return @"Presented (est.): requires tvOS 17.4+";
+}
+
+- (NSString *)mlHDMIDiagnostic {
+    @try {
+        Class cls = NSClassFromString(@"CADisplay");
+        SEL selector = NSSelectorFromString(@"displays");
+
+        if (!cls || ![cls respondsToSelector:selector]) {
+            return @"HDMI: CADisplay unavailable";
+        }
+
+        NSArray *displays =
+            ((id (*)(id, SEL))objc_msgSend)(cls, selector);
+
+        for (NSObject *display in displays) {
+            if (![display respondsToSelector:
+                  NSSelectorFromString(@"name")]) {
+                continue;
+            }
+
+            NSString *name = [display valueForKey:@"name"];
+
+            if (![name isEqualToString:@"TVOut"]) {
+                continue;
+            }
+
+            NSObject *mode =
+                [display valueForKey:@"currentMode"];
+
+            if (!mode) {
+                return @"HDMI: Current mode unavailable";
+            }
+
+            NSInteger width =
+                [[mode valueForKey:@"width"] integerValue];
+
+            NSInteger height =
+                [[mode valueForKey:@"height"] integerValue];
+
+            double hz =
+                [[mode valueForKey:@"refreshRate"] doubleValue];
+
+            NSString *hdr =
+                [[mode valueForKey:@"hdrMode"] description];
+
+            return [NSString stringWithFormat:
+                    @"HDMI: %ldx%ld @ %.2f Hz | %@",
+                    (long)width,
+                    (long)height,
+                    hz,
+                    hdr ?: @"Unknown"];
+        }
+
+        return @"HDMI: TVOut not found";
+    }
+    @catch (NSException *exception) {
+        return @"HDMI: Mode read failed";
+    }
+}
+
+#endif
+
 - (void)updateStatsOverlay {
     NSString* overlayText = [self->_streamMan getStatsOverlayText];
     
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self updateOverlayText:overlayText];
+
+#if TARGET_OS_TV
+    NSString *requested = [NSString stringWithFormat:
+        @"Requested: %dx%d @ %d FPS",
+        (int)self.streamConfig.width,
+        (int)self.streamConfig.height,
+        (int)self.streamConfig.frameRate];
+
+    requested = [requested stringByAppendingFormat:
+        @"\nHost HDR: %@",
+        LiGetCurrentHostDisplayHdrMode() ? @"Active" : @"Inactive"];
+
+    requested = [requested stringByAppendingFormat:@"\n%@", [self mlV03PresentationDiagnostic]];
+
+    NSString *diagnostics = [NSString stringWithFormat:
+        @"%@\n%@\n%@\n\n%@",
+        requested,
+        [self mlHDMIDiagnostic],
+        [self mlThermalDiagnostic],
+        overlayText ?: @"Waiting for video statistics..."];
+
+    [self updateOverlayText:diagnostics];
+#else
+    [self updateOverlayText:overlayText];
+#endif
+
     });
 }
 
@@ -306,6 +676,17 @@
 }
 
 - (void) returnToMainFrame {
+#if TARGET_OS_TV
+    if ([self mlWants120Hz]) {
+        if (_mlV03ExitRequested) {
+            [self mlRestoreDisplayMode];
+            return;
+        }
+
+        _mlV03ExitRequested = YES;
+        [self mlRestoreDisplayMode];
+    }
+#endif
     // Reset display mode back to default
     [self updatePreferredDisplayMode:NO];
     
@@ -370,6 +751,9 @@
 - (void) connectionStarted {
     Log(LOG_I, @"Connection started");
     dispatch_async(dispatch_get_main_queue(), ^{
+#if TARGET_OS_TV
+        if (self->_mlV03ExitRequested) return;
+#endif
         // Leave the spinner spinning until it's obscured by
         // the first frame of video.
         self->_stageLabel.hidden = YES;
@@ -396,6 +780,10 @@
     unsigned int portTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
     
     dispatch_async(dispatch_get_main_queue(), ^{
+#if TARGET_OS_TV
+        if (self->_mlV03ExitRequested) return;
+        [self mlRestoreDisplayMode];
+#endif
         // Allow the display to go to sleep now
         [UIApplication sharedApplication].idleTimerDisabled = NO;
         
@@ -490,6 +878,10 @@
     unsigned int portTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portTestFlags);
 
     dispatch_async(dispatch_get_main_queue(), ^{
+#if TARGET_OS_TV
+        if (self->_mlV03ExitRequested) return;
+        [self mlRestoreDisplayMode];
+#endif
         // Allow the display to go to sleep now
         [UIApplication sharedApplication].idleTimerDisabled = NO;
         
@@ -520,6 +912,10 @@
     Log(LOG_I, @"Launch failed: %@", message);
     
     dispatch_async(dispatch_get_main_queue(), ^{
+#if TARGET_OS_TV
+        if (self->_mlV03ExitRequested) return;
+        [self mlRestoreDisplayMode];
+#endif
         // Allow the display to go to sleep now
         [UIApplication sharedApplication].idleTimerDisabled = NO;
         
@@ -586,8 +982,29 @@
 
 - (void) updatePreferredDisplayMode:(BOOL)streamActive {
 #if TARGET_OS_TV
+    if ([self mlWants120Hz]) {
+        if (!streamActive) {
+            [self mlRestoreDisplayMode];
+        } else if (_mlOriginalMode != nil) {
+            [self mlApply120HzHDR:LiGetCurrentHostDisplayHdrMode()];
+        }
+        return;
+    }
+
     if (@available(tvOS 11.2, *)) {
-        UIWindow* window = [[[UIApplication sharedApplication] delegate] window];
+        // Under the UIScene lifecycle the window belongs to the scene, not the app
+        // delegate (whose -window is nil), so get it from our own view. If our view
+        // isn't attached to a window yet (e.g. setHdrMode fired before the push
+        // animation finished), use the window of the connected window scene.
+        UIWindow* window = self.view.window;
+        if (window == nil) {
+            for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
+                if ([scene isKindOfClass:[UIWindowScene class]]) {
+                    window = ((UIWindowScene*)scene).windows.firstObject;
+                    break;
+                }
+            }
+        }
         AVDisplayManager* displayManager = [window avDisplayManager];
         
         // This logic comes from Kodi and MrMC
