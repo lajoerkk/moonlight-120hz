@@ -24,7 +24,7 @@ An unofficial fork of [Moonlight iOS/tvOS](https://github.com/moonlight-stream/m
 | Stream | 2560 × 1440, 120 FPS, HEVC SDR |
 | Active HDMI mode (tvOS readback) | 2560 × 1440, 120 Hz, SDR |
 | Incoming video / estimated presentation | 120.00 / 119.7 FPS in a gameplay sample |
-| Network losses / average network latency | 0.00% / 1 ms in that sample |
+| Network losses / average network latency | 0.00% / 1 ms in that sample (Wired Ethernet) |
 | Thermal test | Approximately 20 minutes without observed thermal problems |
 
 Normal disconnect and Home/background restoration were reported working after the v0.3.1 fix. The mode selector also implements 1080p120; broader independent validation is welcome. These are development observations from one setup, not guaranteed benchmarks. Presentation metrics are estimates from the video renderer, not measurements of unique frames at the TV panel. The HDMI mode is read from tvOS rather than independently measured by the TV. Other Apple TV models, TV models, host configurations and firmware versions need testing. 4K120 is not implemented.
