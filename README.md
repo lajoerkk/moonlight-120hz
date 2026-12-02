@@ -1,6 +1,6 @@
 # Moonlight 120Hz for Apple TV
 
-**v0.3.1 public beta — source release**
+**v0.3.1 public beta — unsigned IPA and source release**
 
 An unofficial fork of [Moonlight iOS/tvOS](https://github.com/moonlight-stream/moonlight-ios) that enables experimental 120 Hz HDMI output for game streaming on compatible Apple TV 4K hardware. No jailbreak is required. This is not an official Moonlight or Apple release.
 
@@ -36,9 +36,41 @@ Normal disconnect and Home/background restoration were reported working after th
 - An Apple account for local code signing and a paired Apple TV. A free Personal Team can work; short-lived provisioning may require periodic reinstallation.
 - A compatible streaming host (upstream Moonlight supports Sunshine; this fork was tested with Vibepollo), and a game controller for playing.
 
-## Build and install
+## Installation
 
-This beta is distributed as source code. There is no official App Store or TestFlight build and no pre-signed IPA.
+### Option A — Sideload the precompiled IPA
+
+No source compilation or jailbreak is required.
+
+1. Download the unsigned tvOS IPA from the
+   [Releases page](https://github.com/lajoerkk/moonlight-120hz/releases/tag/v0.3.1-beta.1).
+2. Download and install [Sideloadly](https://sideloadly.io/) on your Mac.
+3. Connect your Mac and Apple TV to the same local network.
+4. On Apple TV, navigate to Settings → Remotes and Devices →
+   Remote App and Devices.
+5. Open Sideloadly and pair with your Apple TV if necessary.
+6. Select your Apple TV and load the downloaded IPA.
+7. Enter your Apple Account details.
+8. Set a unique bundle identifier under Advanced Options,
+   for example `com.local.moonlight120`.
+9. Click Start to sign and install the application.
+10. Enable Developer Mode if prompted.
+11. Launch Moonlight 120Hz and pair with your streaming host.
+
+#### Signing and expiration
+
+- The IPA is distributed unsigned.
+- Free Apple developer accounts require renewal every 7 days.
+- Paid developer accounts generally support provisioning
+  for up to one year.
+- Use the same signing account and bundle identifier when
+  renewing to preserve your existing settings and pairing.
+- There is no jailbreak requirement.
+
+IPA sideloading is experimental. If installation fails,
+use the Xcode method below.
+
+### Option B — Build from source using Xcode
 
 1. Install Xcode, open it and install tvOS platform support. Sign in under **Xcode → Settings → Accounts**.
 2. In this GitHub fork, use **Code** to copy the HTTPS clone URL. In Terminal, run the following, replacing the example URL with the copied URL:
