@@ -44,7 +44,7 @@ This beta is distributed as source code. There is no official App Store or TestF
 2. In this GitHub fork, use **Code** to copy the HTTPS clone URL. In Terminal, run the following, replacing the example URL with the copied URL:
 
    ```sh
-   git clone --recursive --branch v0.3.1-beta.1 https://github.com/YOUR-USERNAME/moonlight-120hz.git Moonlight120Hz
+   git clone --recursive --branch v0.3.1-beta.1 https://github.com/lajoerkk/moonlight-120hz.git Moonlight120Hz
    cd Moonlight120Hz
    open Moonlight.xcodeproj
    ```
