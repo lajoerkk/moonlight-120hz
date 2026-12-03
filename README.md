@@ -9,7 +9,7 @@ No jailbreak is required. This is not an official Moonlight or Apple release.
 
 ## Wait, what? Apple TV supports 120Hz?!
 
-While Apple officially supports up to 60Hz output, tvOS exposes undocumented 1080p and 1440p 120Hz display modes through its private CADisplay API. This fork bypasses Moonlight's standard 60 FPS limiter and uses this API to automatically switch the Apple TV's HDMI output to 120Hz when streaming, restoring the original display mode upon disconnecting.
+**Yes.** While Apple officially supports up to 60Hz output, tvOS exposes undocumented 1080p and 1440p 120Hz display modes through its private CADisplay API. This fork bypasses Moonlight's standard 60 FPS limiter and uses this API to automatically switch the Apple TV's HDMI output to 120Hz when streaming, restoring the original display mode upon disconnecting.
 
 No jailbreak, hardware modifications or custom firmware are required. However, since this relies on undocumented APIs, future tvOS updates could break the functionality. Compatibility with other Apple TV generations remains to be verified.
 
