@@ -7,6 +7,12 @@ An unofficial fork of [Moonlight iOS/tvOS](https://github.com/moonlight-stream/m
 
 No jailbreak is required. This is not an official Moonlight or Apple release.
 
+## Wait, what? Apple TV supports 120Hz?!
+
+While Apple officially supports up to 60Hz output, tvOS exposes undocumented 1080p and 1440p 120Hz display modes through its private CADisplay API. This fork bypasses Moonlight's standard 60 FPS limiter and uses this API to automatically switch the Apple TV's HDMI output to 120Hz when streaming, restoring the original display mode upon disconnecting.
+
+No jailbreak, hardware modifications or custom firmware are required. However, since this relies on undocumented APIs, future tvOS updates could break the functionality. Compatibility with other Apple TV generations remains to be verified.
+
 ## Features
 
 - 1080p and 1440p at 120 FPS, subject to available HDMI modes.
@@ -14,7 +20,6 @@ No jailbreak is required. This is not an official Moonlight or Apple release.
 - Optional statistics overlay with HDMI resolution and refresh rate, host HDR status, estimated presentation FPS, local frame drops and thermal-state diagnostics.
 - Experimental HDR10 support.
 - tvOS 27 scene lifecycle compatibility.
-- Precompiled unsigned IPA for sideloading.
 
 ## Test results and compatibility
 
@@ -163,11 +168,12 @@ Keep personal signing configuration changes local and use the same bundle identi
 | Statistics Overlay | On while testing |
 | Apple TV Match Frame Rate | Off |
 | Apple TV Match Dynamic Range | Off |
+| Apple TV Request HDR Video | Off |
 | Apple TV normal format | A known-good 4K 60 Hz mode |
 
 The host must be capable of providing a 120 FPS stream at the requested resolution.
 
-In Vibepollo and other hosts with per-client permissions, make sure the newly paired client has the necessary streaming, application launch and controller input permissions.
+In Apollo and other hosts with per-client permissions, make sure the newly paired client has the necessary streaming, application launch and controller input permissions.
 
 ## Troubleshooting
 
@@ -203,7 +209,7 @@ Please include a screenshot of the complete statistics overlay when reporting is
 
 Check your streaming host's client permissions.
 
-In Vibepollo, navigate to **Clients → Edit** and make sure controller input is enabled for the Moonlight 120Hz client.
+In Apollo, navigate to **Clients → Edit** and make sure controller input is enabled for the Moonlight 120Hz client.
 
 If controller issues occur with HDR enabled, disable HDR and restart the stream.
 
